@@ -2146,6 +2146,24 @@
  craft-pdf = { git = "https://github.com/storytold/craft-libs", version = "0.1.0", rev = "9888a585552d872ec94734daf064f96a0a25c41e", features = ["cos", "crypt", "filters", "fonts"] }
  # The writers the Word and RTF exports map onto (storytold/craft-libs#793), at storytold/craft-libs#1467:
  # its font and colour lookups take constant time, as PdfCraft's own writer did. craft-rtf, craft-wordmodel and
+--- a/pdfcraft/apps/pdfcraft-cli/build.rs
++++ b/pdfcraft/apps/pdfcraft-cli/build.rs
+@@ -26,11 +26,11 @@
+         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+     }
+     let mut res = winresource::WindowsResource::new();
+-    res.set("ProductName", "PdfCraft")
+-        .set("FileDescription", "PdfCraft command-line tool")
++    res.set("ProductName", "PDF")
++        .set("FileDescription", "PDF command-line tools")
+         .set("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0.")
+-        .set("OriginalFilename", "pdfcraft-cli.exe")
+-        .set("InternalName", "pdfcraft-cli");
++        .set("OriginalFilename", "PDF-cli.exe")
++        .set("InternalName", "PDF-cli");
+     if let Err(e) = res.compile() {
+         if std::env::var_os("PDFCRAFT_REQUIRE_WINRES").is_some() {
+             println!("cargo::error=embedding Windows resources failed: {e}");
 --- a/pdfcraft/apps/pdfcraft/Cargo.toml
 +++ b/pdfcraft/apps/pdfcraft/Cargo.toml
 @@ -77,4 +77,3 @@
@@ -2274,6 +2292,17 @@
          None,
          FileIntake::new(Wake::none()).0,
          FileWatch::new(Wake::none()).inline(),
+--- a/pdfcraft/crates/create/src/office.rs
++++ b/pdfcraft/crates/create/src/office.rs
+@@ -156,7 +156,7 @@
+             static NEXT: AtomicU64 = AtomicU64::new(0);
+             let n = NEXT.fetch_add(1, Ordering::Relaxed);
+             let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+-            let dir = std::env::temp_dir().join(format!("pdfcraft-office-{}-{n}-{nanos}", std::process::id()));
++            let dir = pdfcraft_fonts::portable::temp_dir()?.join(format!("pdfcraft-office-{}-{n}-{nanos}", std::process::id()));
+             // Not recursive: a folder that already exists is not ours. Owner-only on Unix, where the
+             // temporary folder is shared: the document and its PDF are not for other users.
+             #[cfg_attr(not(unix), allow(unused_mut))]
 --- a/pdfcraft/crates/engine/src/commands.rs
 +++ b/pdfcraft/crates/engine/src/commands.rs
 @@ -469,7 +469,6 @@
@@ -2312,6 +2341,19 @@
 +    }
 +    Ok(std::env::temp_dir())
 +}
+--- a/pdfcraft/crates/ocr/src/tesseract.rs
++++ b/pdfcraft/crates/ocr/src/tesseract.rs
+@@ -542,7 +542,9 @@
+         // that one collision is retried with the next counter value, anything else is fatal.
+         for _ in 0..4 {
+             let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-            let path = std::env::temp_dir().join(format!("pdfcraft-ocr-{}-{nanos}-{seq}", std::process::id()));
++            let path = pdfcraft_fonts::portable::temp_dir()
++                .map_err(|e| OcrError::Process(e.to_string()))?
++                .join(format!("pdfcraft-ocr-{}-{nanos}-{seq}", std::process::id()));
+             match builder.create(&path) {
+                 Ok(()) => return Ok(TempDir { path }),
+                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
 --- a/pdfcraft/crates/ui-egui/Cargo.toml
 +++ b/pdfcraft/crates/ui-egui/Cargo.toml
 @@ -60,7 +60,7 @@
